@@ -1,0 +1,54 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#176b4d"><meta name="description" content="Tu lista personal de regalos"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><title>Lista de regalos</title>
+<style>
+body{font:15px Arial,sans-serif;background:#f4f6f8;color:#263238;margin:0;padding:24px}main{max-width:1100px;margin:auto;background:white;padding:24px;border-radius:12px;box-shadow:0 3px 18px #0001}h1{margin-top:0}.bar{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:20px 0}label{display:grid;gap:5px;font-size:13px;color:#52616b}input,select{padding:9px;border:1px solid #cbd3da;border-radius:6px;font:inherit;min-width:0}#filter{min-width:180px}button{padding:10px 14px;border:0;border-radius:7px;cursor:pointer;font-weight:bold}.add{background:#176b4d;color:white}.export{background:#217346;color:white}.plain{background:#e8edf1}.del{background:#fff0ef;color:#a52a23;padding:7px}table{border-collapse:collapse;width:100%;min-width:650px}th,td{padding:9px 10px;border-bottom:1px solid #e6eaed;text-align:left}th{background:#edf2f5;font-size:13px}.wrap{overflow-x:auto;border:1px solid #e1e6e9;border-radius:8px}td input,td select{width:100%;box-sizing:border-box}td.price input{max-width:120px;text-align:right}tfoot{font-weight:bold;background:#edf2f5;border-top:2px solid #cbd3da}.stats{display:flex;gap:22px;flex-wrap:wrap;margin-top:14px;color:#53616b}.stats b{color:#263238}.hint{font-size:12px;color:#77838c;margin-top:14px}
+</style></head><body><main><h1>Lista de regalos</h1><div>Modifica las líneas, filtra por persona y exporta los datos actualizados a Excel.</div>
+<div class="bar"><label>Filtrar por persona<select id="filter" multiple size="4" aria-label="Filtrar por una o varias personas"></select></label><label>Filtrar por estado<select id="statusFilter"><option value="">Todos los estados</option><option value="Comprado">Comprado</option><option value="Pensado">Pensado</option></select></label><button class="plain" id="clear">Quitar filtros</button><span style="flex:1"></span><button class="add" id="add">＋ Añadir línea</button><button class="export" id="export">⇩ Exportar a Excel</button><button class="plain" id="backup">Guardar copia privada</button><label class="plain" style="display:inline-block;padding:10px 12px;border-radius:7px;cursor:pointer">Restaurar copia<input id="restore" type="file" accept="application/json" hidden></label></div>
+<div class="wrap"><table><thead><tr><th>Persona</th><th>Regalo</th><th>Precio (€)</th><th>Estado</th><th>Acción</th></tr></thead><tbody id="body"></tbody><tfoot><tr><td colspan="2">TOTALES (todos los registros)</td><td id="total">0,00 €</td><td colspan="2" id="count"></td></tr></tfoot></table></div><div class="stats" id="stats"></div><p class="hint">El total incluye todas las líneas aunque haya un filtro activo. Las filas sin precio no suman.</p></main>
+<script>
+const initial=[];
+const STORAGE_KEY='lista-regalos-movil-v1';
+let saved=null;
+try{saved=JSON.parse(localStorage.getItem(STORAGE_KEY)||'null')}catch(e){}
+let rows=Array.isArray(saved?.rows)?saved.rows:initial.map((r,i)=>({id:i+1,p:r[0],g:r[1],v:r[2],s:r[3]}));
+let next=Number(saved?.next)||Math.max(0,...rows.map(r=>Number(r.id)||0))+1;
+function persist(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify({rows,next}))}catch(e){alert('No se han podido guardar los cambios en este navegador. Comprueba el espacio disponible.')}}
+const $=id=>document.getElementById(id), euro=n=>(Number(n)||0).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function updateFilter(){
+ let f=$('filter'), selected=[...f.selectedOptions].map(o=>o.value);
+ let people=[...new Set(rows.map(r=>r.p.trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'es'));
+ f.innerHTML=people.map(p=>`<option value="${esc(p)}">${esc(p)}</option>`).join('');
+ [...f.options].forEach(o=>o.selected=selected.includes(o.value));
+}
+function filteredRows(){
+ let people=[...$('filter').selectedOptions].map(o=>o.value),status=$('statusFilter').value;
+ return rows.filter(r=>(!people.length||people.includes(r.p))&&(!status||r.s===status));
+}
+function totals(list){
+ let sum=list.reduce((a,r)=>a+(Number(r.v)||0),0),b=list.filter(r=>r.s==='Comprado'),p=list.filter(r=>r.s==='Pensado');
+ $('total').textContent=euro(sum);
+ $('count').textContent=`${list.length} líneas`;
+ $('stats').innerHTML=`<span>Comprado: <b>${euro(b.reduce((a,r)=>a+(Number(r.v)||0),0))}</b></span><span>Pensado: <b>${euro(p.reduce((a,r)=>a+(Number(r.v)||0),0))}</b></span><span>${b.length} comprados · ${p.length} pensados</span>`;
+}
+function render(){
+ updateFilter();
+ let visible=filteredRows();
+ $('body').innerHTML=visible.map(r=>`<tr data-id="${r.id}"><td><input data-k="p" aria-label="Persona" value="${esc(r.p)}"></td><td><input data-k="g" aria-label="Regalo" value="${esc(r.g)}"></td><td class="price"><input data-k="v" aria-label="Precio" type="number" min="0" step=".01" value="${r.v===''?'':esc(r.v)}"></td><td><select data-k="s" aria-label="Estado"><option value="" ${r.s===''?'selected':''}></option><option value="Comprado" ${r.s==='Comprado'?'selected':''}>Comprado</option><option value="Pensado" ${r.s==='Pensado'?'selected':''}>Pensado</option></select></td><td><button class="del" data-del="${r.id}">Eliminar</button></td></tr>`).join('');
+ totals(visible);
+}
+$('body').addEventListener('change',e=>{let k=e.target.dataset.k;if(!k)return;let r=rows.find(x=>x.id===+e.target.closest('tr').dataset.id);r[k]=k==='v'?(e.target.value===''?'':Number(e.target.value)):e.target.value;persist();render()});
+$('body').addEventListener('input',e=>{if(e.target.dataset.k!=='v')return;let r=rows.find(x=>x.id===+e.target.closest('tr').dataset.id);r.v=e.target.value===''?'':Number(e.target.value);persist();totals(filteredRows())});
+$('body').addEventListener('click',e=>{if(e.target.dataset.del){rows=rows.filter(r=>r.id!==+e.target.dataset.del);persist();render()}});
+$('filter').onchange=render;$('statusFilter').onchange=render;$('clear').onclick=()=>{[...$('filter').options].forEach(o=>o.selected=false);$('statusFilter').value='';render()};
+$('add').onclick=()=>{let selected=[...$('filter').selectedOptions].map(o=>o.value);rows.push({id:next++,p:selected.length===1?selected[0]:'',g:'',v:'',s:''});persist();render();let x=$('body').querySelector('tr:last-child input');if(x)x.focus()};
+function xe(s){return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;')}
+$('export').onclick=()=>{let x='<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Styles><Style ss:ID="h"><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#176B4D" ss:Pattern="Solid"/></Style><Style ss:ID="n"><NumberFormat ss:Format="#,##0.00 &quot;€&quot;"/></Style><Style ss:ID="t"><Font ss:Bold="1"/></Style></Styles><Worksheet ss:Name="Regalos"><Table>';
+let heads=['Persona','Regalo','Precio (€)','Estado'];x+='<Row>'+heads.map(h=>`<Cell ss:StyleID="h"><Data ss:Type="String">${xe(h)}</Data></Cell>`).join('')+'</Row>';
+rows.forEach(r=>{let cells=[`<Cell><Data ss:Type="String">${xe(r.p)}</Data></Cell>`,`<Cell><Data ss:Type="String">${xe(r.g)}</Data></Cell>`,r.v===''?'<Cell/>':`<Cell ss:StyleID="n"><Data ss:Type="Number">${Number(r.v)||0}</Data></Cell>`,`<Cell><Data ss:Type="String">${xe(r.s)}</Data></Cell>`];x+='<Row>'+cells.join('')+'</Row>'});
+let sum=rows.reduce((a,r)=>a+(Number(r.v)||0),0);x+=`<Row><Cell ss:StyleID="t"><Data ss:Type="String">TOTALES</Data></Cell><Cell/><Cell ss:StyleID="n"><Data ss:Type="Number">${sum}</Data></Cell><Cell/></Row></Table></Worksheet></Workbook>`;
+let blob=new Blob([x],{type:'application/vnd.ms-excel'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='lista_regalos_modificada.xls';a.click();URL.revokeObjectURL(url)};
+$('backup').onclick=()=>{let blob=new Blob([JSON.stringify({rows,next},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='mis_reyes_2026_copia.json';a.click();URL.revokeObjectURL(url)};
+$('restore').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{let v=JSON.parse(await f.text());if(!Array.isArray(v.rows))throw Error('Formato no válido');if(confirm('La copia sustituirá la lista actual. ¿Continuar?')){rows=v.rows;next=Number(v.next)||Math.max(0,...rows.map(r=>Number(r.id)||0))+1;persist();render()}}catch(err){alert('No se pudo restaurar: el archivo no es una copia válida.')}e.target.value=''};
+render();
+if('serviceWorker' in navigator && location.protocol.startsWith('http')){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}))}
+</script></body></html>
